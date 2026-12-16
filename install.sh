@@ -16,11 +16,18 @@ fail() { printf '\n✗ %s\n' "$1" >&2; exit 1; }
 [[ "$(uname -s)" == "Darwin" ]] || fail "Macbar runs on macOS."
 major="$(sw_vers -productVersion | cut -d. -f1)"
 (( major >= 14 )) || fail "Macbar needs macOS 14 Sonoma or later."
+# hw.optional.arm64 is 1 on Apple silicon even when this shell runs under Rosetta.
+[[ "$(sysctl -n hw.optional.arm64 2>/dev/null)" == 1 ]] \
+    || fail "Macbar needs a Mac with Apple silicon (M1 or later)."
 
 echo "Finding the latest Macbar…"
-URL="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" \
-    | grep -o '"browser_download_url": *"[^"]*\.dmg"' | head -1 | sed -E 's/.*"(https[^"]+)"$/\1/')"
-[[ -n "$URL" ]] || fail "Could not find a Macbar download. Check your connection and try again."
+# github.com/…/releases/latest redirects to the newest tag. Unlike the GitHub API it has no
+# hourly limit, and release.sh always names the DMG Macbar-<version>.dmg.
+LATEST="$(curl -fsSIL -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" || true)"
+TAG="${LATEST##*/tag/}"
+[[ "$LATEST" == */tag/* && "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+    || fail "Could not find a Macbar download. Check your connection and try again."
+URL="https://github.com/$REPO/releases/download/$TAG/Macbar-${TAG#v}.dmg"
 
 WORK="$(mktemp -d)"
 MOUNT="$WORK/mount"
@@ -42,15 +49,23 @@ codesign -v --deep --strict -R="identifier \"com.macbar.app\" and $CERT" "$MOUNT
     || fail "The app is not signed by Macbar. Nothing was installed."
 
 DEST="${MACBAR_INSTALL_DIR:-/Applications}"
+# Update a copy already in ~/Applications in place instead of adding a second one.
+if [[ -z "${MACBAR_INSTALL_DIR:-}" && -d "$HOME/Applications/Macbar.app" && ! -d "/Applications/Macbar.app" ]]; then
+    DEST="$HOME/Applications"
+fi
 if [[ ! -w "$DEST" ]]; then
     DEST="$HOME/Applications"
+    [[ -d "/Applications/Macbar.app" ]] \
+        && echo "Note: an older Macbar in /Applications can't be replaced without admin rights; delete it to avoid two copies."
 fi
 mkdir -p "$DEST"
 
 if pgrep -x Macbar >/dev/null 2>&1 && [[ -z "${MACBAR_INSTALL_DIR:-}" ]]; then
     echo "Closing the running Macbar…"
-    osascript -e 'quit app id "com.macbar.app"' >/dev/null 2>&1 || pkill -x Macbar || true
-    for _ in {1..50}; do pgrep -x Macbar >/dev/null 2>&1 || break; sleep 0.1; done
+    # A signal, not AppleScript: `quit app` can raise an Automation prompt for Terminal.
+    pkill -TERM -x Macbar 2>/dev/null || true
+    for _ in {1..100}; do pgrep -x Macbar >/dev/null 2>&1 || break; sleep 0.1; done
+    pkill -KILL -x Macbar 2>/dev/null || true
 fi
 
 echo "Installing into ${DEST}…"

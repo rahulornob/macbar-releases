@@ -39,9 +39,18 @@ when to update instead, right-click the island and turn off
 Every update is checked against Macbar's signing certificate before it installs,
 so only genuine Macbar releases are ever installed.
 
+## Uninstall
+
+Choose **Uninstall Macbar…** in Macbar's menu, or run this in Terminal. It removes
+the app along with its settings and data, including notes and to-dos:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/rahulornob/macbar-releases/main/uninstall.sh | bash
+```
+
 ## Requirements
 
-macOS 14 Sonoma or later.
+A Mac with Apple silicon (M1 or later) and macOS 14 Sonoma or later.
 
 ## License
 
